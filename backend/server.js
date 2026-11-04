@@ -11,7 +11,7 @@ import session from "express-session";
 import passport from "passport";
 import pgSession from "connect-pg-simple";
 import "./config/passport.js";
-import db from "./models/database.js";
+import db, { pool as databasePool } from "./models/database.js";
 import {
   allowedOrigins,
   isProduction,
@@ -127,10 +127,10 @@ const isProd = isProduction();
  */
 
 const sessionStore = new PgSessionStore({
-  conObject: {
-    connectionString: process.env.DATABASE_URL,
-    ssl: isProd ? { rejectUnauthorized: false } : false,
-  },
+  // Share the bounded application pool instead of opening a second default
+  // pool. This is especially important on managed PostgreSQL plans with a
+  // limited connection allowance.
+  pool: databasePool,
   createTableIfMissing: true,
 });
 
@@ -325,24 +325,34 @@ app.set("io", io);
 // optional easy global: global.io (use with caution)
 global.io = io;
 
-resumePendingMockPayments({ app }).catch((error) => {
-  console.error("Unable to resume pending development payments:", error.message);
-});
-recoverConfirmedPayments({ app }).catch((error) => {
-  console.error("Unable to recover confirmed payment postings:", error.message);
-});
-reconcileUnmatchedBankCredits({ app }).catch((error) => {
-  console.error("Unable to reconcile unmatched bank credits:", error.message);
-});
-const paymentRecoveryTimer = setInterval(() => {
+// External providers are deliberately disabled in production until live
+// credentials and bank access are approved. Do not run reconciliation loops
+// against the production database until that feature is explicitly enabled.
+const paymentRecoveryEnabled = !isProduction()
+  || String(process.env.PAYMENT_RECOVERY_ENABLED || "").trim().toLowerCase() === "true";
+
+const runPaymentRecovery = () => {
   recoverConfirmedPayments({ app }).catch((error) => {
     console.error("Scheduled payment posting recovery failed:", error.message);
   });
   reconcileUnmatchedBankCredits({ app }).catch((error) => {
     console.error("Scheduled bank-credit reconciliation failed:", error.message);
   });
-}, Math.max(15000, Number(process.env.PAYMENT_RECOVERY_INTERVAL_MS || 30000)));
-paymentRecoveryTimer.unref?.();
+};
+
+if (paymentRecoveryEnabled) {
+  resumePendingMockPayments({ app }).catch((error) => {
+    console.error("Unable to resume pending development payments:", error.message);
+  });
+  runPaymentRecovery();
+  const paymentRecoveryTimer = setInterval(
+    runPaymentRecovery,
+    Math.max(15000, Number(process.env.PAYMENT_RECOVERY_INTERVAL_MS || 30000)),
+  );
+  paymentRecoveryTimer.unref?.();
+} else {
+  console.log("Payment recovery scheduler is disabled in production until live providers are enabled.");
+}
 
 io.engine.use(sessionMiddleware);
 io.engine.use(passport.initialize());
