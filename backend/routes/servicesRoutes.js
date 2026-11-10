@@ -28,6 +28,7 @@ import {
   updateAppointmentSettings,
   updateServiceTransaction,
   updateServiceTransactiont,
+  voidServiceTransaction,
   deleteServiceTransaction,
   updateServiceTransactionAppointment
 } from '../controllers/servicesController.js';
@@ -82,6 +83,10 @@ router.put('/service_transactions_appointment/:id', requireRole('owner', 'manage
 
 // 👉 update only the service timestamp for a transaction
 router.put('/service_transactionst/:id', requireRole('owner', 'manager', 'cashier'), updateServiceTransactiont);
+
+// Owner-only reversal for a wrongly entered completed cash service.  This
+// preserves the service and audit evidence rather than deleting financial history.
+router.post('/service_transactions/:id/void', requireRole('owner'), voidServiceTransaction);
 
 // 👉 delete a service transaction by ID
 router.delete('/service_transactions/:id', requireRole('owner'), deleteServiceTransaction);

@@ -310,8 +310,10 @@ export const DataProvider = ({ children }) => {
 
   const deleteService = async (id) => {
     try {
-      await axios.delete(`${API_URL}/services/${id}`);
-      await refreshActiveReport();
+      await axios.delete(`${API_URL}/services/service_transactions/${id}`, {
+        withCredentials: true,
+      });
+      await Promise.all([fetchServiceTransactionsApp(), refreshActiveReport()]);
     } catch (err) {
       console.error("Error deleting service:", err);
       throw err;
@@ -885,6 +887,21 @@ export const DataProvider = ({ children }) => {
     }
   };
 
+  const voidServiceTransaction = async (id, voidReason) => {
+    try {
+      const response = await axios.post(
+        `${API_URL}/services/service_transactions/${id}/void`,
+        { void_reason: voidReason },
+        { withCredentials: true },
+      );
+      await Promise.all([fetchServiceTransactionsApp(), refreshActiveReport()]);
+      return response.data;
+    } catch (err) {
+      console.error("Error voiding service transaction:", err);
+      throw err;
+    }
+  };
+
   // ---------- Auth ----------
   const loginUser = async (credentials) => {
     try {
@@ -1201,6 +1218,7 @@ export const DataProvider = ({ children }) => {
         updateServiceTransactionById,
         updateServiceTransactionAppointment,
         deleteServiceTransaction,
+        voidServiceTransaction,
         fetchActiveClockings,
         refreshActiveReport,
         sendFormData,

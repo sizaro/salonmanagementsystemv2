@@ -18,6 +18,7 @@ import {
   fetchServiceTransactionById,
   updateServiceTransactionModel,
   updateServiceTransactionModelt,
+  voidCompletedCashService,
   DeleteServiceTransaction,
   fetchServiceMaterialsModel,
   updateServiceTransactionAppointmentModel,
@@ -849,6 +850,9 @@ export const updateServiceTransaction = async (req, res) => {
     if (existing.entry_type === "past" && req.user?.role !== "owner") {
       throw requestError("Only the salon owner can edit a past service record", 403);
     }
+    if (String(existing.status || "").trim().toLowerCase() === "voided") {
+      throw requestError("A voided service is preserved as historical evidence and cannot be edited", 409);
+    }
 
     const {
       service_definition_id,
@@ -1342,6 +1346,9 @@ export const updateServiceTransactiont = async (req, res) => {
     if (existing.entry_type === "past" && req.user?.role !== "owner") {
       throw requestError("Only the salon owner can edit a past service record", 403);
     }
+    if (String(existing.status || "").trim().toLowerCase() === "voided") {
+      throw requestError("A voided service is preserved as historical evidence and cannot be edited", 409);
+    }
 
     const updated = await updateServiceTransactionModelt(id, newTime, salon_id);
 
@@ -1352,9 +1359,51 @@ export const updateServiceTransactiont = async (req, res) => {
   } catch (err) {
     console.error(err);
 
-    return res.status(500).json({
+    return res.status(err.statusCode || 500).json({
       success: false,
-      message: "Failed to update transaction time",
+      message: err.statusCode ? err.message : "Failed to update transaction time",
+    });
+  }
+};
+
+// =========================================================
+// VOID COMPLETED CASH SERVICE
+// =========================================================
+
+export const voidServiceTransaction = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const salon_id = req.user?.salon_id || process.env.DEFAULT_SALON_ID;
+    const reason = String(req.body?.void_reason || "").trim();
+
+    if (!reason) {
+      throw requestError("A reason is required to void a completed service");
+    }
+    if (reason.length > 2000) {
+      throw requestError("The void reason is too long");
+    }
+
+    const result = await voidCompletedCashService({
+      id: Number(id),
+      salonId: Number(salon_id),
+      actorUserId: Number(req.user?.id),
+      actorRole: req.user?.role,
+      reason,
+      requestId: req.requestId,
+    });
+
+    emitAppointmentChange(req, "voided", result.transaction);
+
+    return res.json({
+      success: true,
+      data: result.transaction,
+      message: "Service voided successfully. Its income and employee-earning effect has been reversed.",
+    });
+  } catch (err) {
+    console.error("VOID SERVICE TRANSACTION ERROR:", err);
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      message: err.statusCode ? err.message : "Failed to void service transaction",
     });
   }
 };
@@ -1374,7 +1423,7 @@ export const deleteServiceTransaction = async (req, res) => {
       return res.status(404).json({ success: false, message: "Transaction not found" });
     }
 
-    const isFinancialRecord = String(existing.status || "").toLowerCase() === "completed"
+    const isFinancialRecord = ["completed", "voided"].includes(String(existing.status || "").toLowerCase())
       || Boolean(existing.external_payment_intent_id);
     if (isFinancialRecord) {
       await appendAuditEvent({
@@ -1401,7 +1450,13 @@ export const deleteServiceTransaction = async (req, res) => {
       });
     }
 
-    const deleted = await DeleteServiceTransaction(id, salon_id);
+    const deleted = await DeleteServiceTransaction({
+      id: Number(id),
+      salonId: Number(salon_id),
+      actorUserId: Number(req.user?.id),
+      actorRole: req.user?.role,
+      requestId: req.requestId,
+    });
 
     if (!deleted) {
       return res.status(404).json({
@@ -1418,10 +1473,9 @@ export const deleteServiceTransaction = async (req, res) => {
   } catch (err) {
     console.error(err);
 
-    return res.status(500).json({
+    return res.status(err.statusCode || 500).json({
       success: false,
-
-      message: "Failed to delete transaction",
+      message: err.statusCode ? err.message : "Failed to delete transaction",
     });
   }
 };

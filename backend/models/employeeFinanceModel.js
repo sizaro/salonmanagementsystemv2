@@ -62,6 +62,7 @@ export const getEmployeeFinanceOverview = async ({
          FROM employee_earnings ee
          WHERE ee.salon_id = $1
            AND ee.employee_id = $2
+           AND ee.voided_at IS NULL
            AND NOT EXISTS (
              SELECT 1 FROM employee_finance_cutovers cutover
              WHERE cutover.salon_id = ee.salon_id
@@ -75,6 +76,7 @@ export const getEmployeeFinanceOverview = async ({
          FROM employee_earnings ee
          WHERE ee.salon_id = $1
            AND ee.employee_id = $2
+           AND ee.voided_at IS NULL
            AND NOT EXISTS (
              SELECT 1 FROM employee_finance_cutovers cutover
              WHERE cutover.salon_id = ee.salon_id
@@ -87,6 +89,7 @@ export const getEmployeeFinanceOverview = async ({
          SELECT MIN(ee.earning_date)::text
          FROM employee_earnings ee
          WHERE ee.salon_id = $1 AND ee.employee_id = $2
+          AND ee.voided_at IS NULL
           AND NOT EXISTS (
             SELECT 1 FROM employee_finance_cutovers cutover
             WHERE cutover.salon_id = ee.salon_id
@@ -99,6 +102,7 @@ export const getEmployeeFinanceOverview = async ({
          SELECT MAX(ee.earning_date)::text
          FROM employee_earnings ee
          WHERE ee.salon_id = $1 AND ee.employee_id = $2
+          AND ee.voided_at IS NULL
           AND NOT EXISTS (
             SELECT 1 FROM employee_finance_cutovers cutover
             WHERE cutover.salon_id = ee.salon_id
@@ -212,6 +216,7 @@ export const getSalonFinanceSummary = async ({ salonId }) => {
          SELECT SUM(ee.amount)
          FROM employee_earnings ee
          WHERE ee.salon_id = $1
+           AND ee.voided_at IS NULL
            AND NOT EXISTS (
              SELECT 1 FROM employee_finance_cutovers cutover
              WHERE cutover.salon_id = ee.salon_id
@@ -222,6 +227,7 @@ export const getSalonFinanceSummary = async ({ salonId }) => {
          SELECT COUNT(*)
          FROM employee_earnings ee
          WHERE ee.salon_id = $1
+           AND ee.voided_at IS NULL
            AND NOT EXISTS (
              SELECT 1 FROM employee_finance_cutovers cutover
              WHERE cutover.salon_id = ee.salon_id
@@ -288,6 +294,7 @@ export const getStaffFinanceSnapshot = async ({ salonId, date }) => {
          FROM employee_earnings ee
          WHERE ee.salon_id = u.salon_id
            AND ee.employee_id = u.id
+           AND ee.voided_at IS NULL
            AND NOT EXISTS (
              SELECT 1 FROM employee_finance_cutovers cutover
              WHERE cutover.salon_id = ee.salon_id
@@ -300,6 +307,7 @@ export const getStaffFinanceSnapshot = async ({ salonId, date }) => {
          FROM employee_earnings ee
          WHERE ee.salon_id = u.salon_id
            AND ee.employee_id = u.id
+           AND ee.voided_at IS NULL
            AND NOT EXISTS (
              SELECT 1 FROM employee_finance_cutovers cutover
              WHERE cutover.salon_id = ee.salon_id

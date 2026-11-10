@@ -281,7 +281,7 @@ export const acknowledgeFeePayrollDeduction = async ({ salonId, actorId, obligat
     await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`employee-fee-deduction:${salonId}:${actorId}`]);
     const { rows: availableRows } = await client.query(
       `SELECT GREATEST(
-        COALESCE((SELECT SUM(amount) FROM employee_earnings WHERE salon_id=$1 AND employee_id=$2),0)
+        COALESCE((SELECT SUM(amount) FROM employee_earnings WHERE salon_id=$1 AND employee_id=$2 AND voided_at IS NULL),0)
         - COALESCE((SELECT SUM(requested_amount) FROM employee_payments WHERE salon_id=$1 AND employee_id=$2 AND workflow_status IN ('DISBURSED','ACKNOWLEDGED')),0)
         - COALESCE((SELECT SUM(amount) FROM employee_advance_settlements WHERE salon_id=$1 AND employee_id=$2 AND settlement_method='PAYROLL_DEDUCTION' AND workflow_status='EFFECTIVE'),0)
         - COALESCE((SELECT SUM(amount) FROM employee_fee_settlements WHERE salon_id=$1 AND employee_id=$2 AND settlement_method='PAYROLL_DEDUCTION' AND workflow_status='EFFECTIVE'),0), 0)::numeric AS available`,

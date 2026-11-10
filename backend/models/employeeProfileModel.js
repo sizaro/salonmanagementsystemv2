@@ -61,7 +61,8 @@ const getWork = async ({ salonId, employeeId }) => {
          MIN(ee.earning_date)::text AS first_earning_date,
          MAX(ee.earning_date)::text AS last_earning_date
        FROM employee_earnings ee
-       WHERE ee.salon_id = $1 AND ee.employee_id = $2`,
+       WHERE ee.salon_id = $1 AND ee.employee_id = $2
+         AND ee.voided_at IS NULL`,
       [salonId, employeeId],
     ),
     db.query(
@@ -69,6 +70,7 @@ const getWork = async ({ salonId, employeeId }) => {
          ee.id, ee.earning_date::text AS earning_date,
          ee.earning_time::text AS earning_time, ee.amount,
          ee.entry_type, ee.posted_at, ee.source_service_transaction_id,
+         ee.voided_at, ee.void_reason,
          st.status AS service_status,
          sd.service_name,
          st.charged_service_amount
