@@ -164,6 +164,7 @@ const paymentAvailability = async (client, { salonId, employeeId, periodId }) =>
          FROM employee_earnings ee
          WHERE ee.salon_id = $1
            AND ee.employee_id = $2
+           AND ee.voided_at IS NULL
             AND NOT EXISTS (
               SELECT 1 FROM employee_finance_cutovers cutover
               WHERE cutover.salon_id = ee.salon_id

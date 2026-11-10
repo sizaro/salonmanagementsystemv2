@@ -1,6 +1,7 @@
 import db from "./database.js";
 import { servicePricingSelect } from "../utils/servicePricingSql.js";
 import { recordEarningsForCompletedService } from "../utils/employeeEarningsLedger.js";
+import { appendAuditEvent } from "./auditModel.js";
 
 // =========================================================
 // SMALL ID HELPERS
@@ -1906,44 +1907,236 @@ export const updateServiceTransactionModelt = async (id, newTime, salon_id) => {
 };
 
 // =========================================================
+// VOID COMPLETED CASH SERVICE
+// =========================================================
+//
+// A void is intentionally different from deletion.  The original completed
+// service and its earning snapshots remain available as evidence, but they no
+// longer contribute to reports or available employee earnings.  The operation
+// is restricted to cash services without an external-payment intent.
+export const voidCompletedCashService = async ({
+  id,
+  salonId,
+  actorUserId,
+  actorRole,
+  reason,
+  requestId = null,
+}) => db.transaction(async (client) => {
+  const { rows: transactionRows } = await client.query(
+    `SELECT *
+       FROM service_transactions
+      WHERE id = $1 AND salon_id = $2
+      FOR UPDATE`,
+    [id, salonId],
+  );
+  const transaction = transactionRows[0];
+  if (!transaction) {
+    const error = new Error("Transaction not found");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const status = String(transaction.status || "").trim().toLowerCase();
+  if (status === "voided") {
+    const error = new Error("This service has already been voided");
+    error.statusCode = 409;
+    throw error;
+  }
+  if (status !== "completed") {
+    const error = new Error("Only completed services can be voided");
+    error.statusCode = 409;
+    throw error;
+  }
+  if (transaction.external_payment_intent_id || String(transaction.collection_method || "CASH").toUpperCase() !== "CASH") {
+    const error = new Error("Externally collected services require the separate payment correction or refund process");
+    error.statusCode = 409;
+    throw error;
+  }
+
+  const { rows: earningRows } = await client.query(
+    `SELECT id, employee_id, amount, earning_date
+       FROM employee_earnings
+      WHERE salon_id = $1
+        AND source_service_transaction_id = $2
+        AND voided_at IS NULL
+      FOR UPDATE`,
+    [salonId, id],
+  );
+
+  // Finance payments and payroll deductions are not allocated to individual
+  // earnings rows.  Once one has occurred on or after this service date, an
+  // automatic void could create an employee underpayment.  Refuse the void and
+  // require an explicit finance correction instead of guessing.
+  const employeeIds = [...new Set(earningRows.map((row) => Number(row.employee_id)))];
+  if (employeeIds.length && transaction.service_date) {
+    const { rows: settlementRows } = await client.query(
+      `SELECT EXISTS (
+         SELECT 1
+           FROM employee_payments ep
+          WHERE ep.salon_id = $1
+            AND ep.employee_id = ANY($2::int[])
+            AND ep.workflow_status IN ('DISBURSED', 'ACKNOWLEDGED')
+            AND COALESCE(ep.business_occurred_at, ep.disbursed_at, ep.created_at)::date >= $3::date
+       )
+       OR EXISTS (
+         SELECT 1
+           FROM employee_advance_settlements settlement
+          WHERE settlement.salon_id = $1
+            AND settlement.employee_id = ANY($2::int[])
+            AND settlement.workflow_status = 'EFFECTIVE'
+            AND settlement.settlement_method = 'PAYROLL_DEDUCTION'
+            AND settlement.settled_at::date >= $3::date
+       )
+       OR EXISTS (
+         SELECT 1
+           FROM employee_fee_settlements settlement
+          WHERE settlement.salon_id = $1
+            AND settlement.employee_id = ANY($2::int[])
+            AND settlement.workflow_status = 'EFFECTIVE'
+            AND settlement.settlement_method = 'PAYROLL_DEDUCTION'
+            AND settlement.settled_at::date >= $3::date
+       ) AS has_later_finance_settlement`,
+      [salonId, employeeIds, transaction.service_date],
+    );
+    if (settlementRows[0]?.has_later_finance_settlement) {
+      const error = new Error(
+        "This service cannot be voided automatically because a related employee payment or payroll deduction has already been recorded. Use an authorised finance correction.",
+      );
+      error.statusCode = 409;
+      throw error;
+    }
+  }
+
+  const { rows: updatedRows } = await client.query(
+    `UPDATE service_transactions
+        SET status = 'voided',
+            void_reason = $1,
+            voided_by = $2,
+            voided_at = NOW(),
+            updated_at = NOW()
+      WHERE id = $3 AND salon_id = $4
+      RETURNING *`,
+    [reason, actorUserId, id, salonId],
+  );
+  const updated = updatedRows[0];
+
+  const { rowCount: voidedEarnings } = await client.query(
+    `UPDATE employee_earnings
+        SET void_reason = $1,
+            voided_by = $2,
+            voided_at = NOW()
+      WHERE salon_id = $3
+        AND source_service_transaction_id = $4
+        AND voided_at IS NULL`,
+    [reason, actorUserId, salonId, id],
+  );
+
+  await recordAppointmentEventModel({
+    salonId,
+    transactionId: id,
+    actorUserId,
+    eventType: "voided",
+    fromStatus: "completed",
+    toStatus: "voided",
+    reason,
+    details: { voided_earning_rows: voidedEarnings },
+  }, client);
+
+  await appendAuditEvent({
+    client,
+    salonId,
+    actorUserId,
+    actorRole,
+    action: "SERVICE_TRANSACTION_VOIDED",
+    module: "SERVICES",
+    recordType: "SERVICE_TRANSACTION",
+    recordId: id,
+    previousValues: {
+      status: transaction.status,
+      collection_method: transaction.collection_method,
+      charged_service_amount: transaction.charged_service_amount,
+      charged_salon_amount: transaction.charged_salon_amount,
+      employee_earning_rows: earningRows.length,
+      employee_earning_amount: earningRows.reduce((total, row) => total + Number(row.amount || 0), 0),
+    },
+    newValues: {
+      status: updated.status,
+      voided_earning_rows: voidedEarnings,
+    },
+    reason,
+    requestId,
+    outcome: "SUCCESS",
+  });
+
+  return { transaction: updated, voidedEarnings };
+});
+
+// =========================================================
 // DELETE SERVICE TRANSACTION
 // =========================================================
 
-export const DeleteServiceTransaction = async (id, salon_id) => {
-  try {
-    await db.query("BEGIN");
+export const DeleteServiceTransaction = async ({
+  id,
+  salonId,
+  actorUserId,
+  actorRole,
+  requestId = null,
+}) => db.transaction(async (client) => {
+  const { rows } = await client.query(
+    `SELECT id, status, collection_method, external_payment_intent_id,
+            service_date, service_time, service_definition_id
+       FROM service_transactions
+      WHERE id = $1 AND salon_id = $2
+      FOR UPDATE`,
+    [id, salonId],
+  );
+  const transaction = rows[0];
+  if (!transaction) return false;
 
-    await db.query(
-      `
-      DELETE FROM service_performers
-
-      WHERE service_transaction_id = $1
-        AND salon_id = $2
-      `,
-      [id, salon_id],
-    );
-
-    const { rowCount } = await db.query(
-      `
-      DELETE FROM service_transactions
-
-      WHERE id = $1
-        AND salon_id = $2
-      `,
-      [id, salon_id],
-    );
-
-    await db.query("COMMIT");
-
-    return rowCount > 0;
-  } catch (err) {
-    await db.query("ROLLBACK");
-
-    console.error("Error deleting service transaction:", err);
-
-    throw err;
+  const status = String(transaction.status || "").trim().toLowerCase();
+  if (["completed", "voided"].includes(status) || transaction.external_payment_intent_id) {
+    const error = new Error("Completed, voided, or externally paid services cannot be permanently deleted");
+    error.statusCode = 409;
+    throw error;
   }
-};
+
+  // Appointment events restrict the service foreign key.  An unfinished
+  // service may be removed together with its provisional booking history;
+  // the immutable audit event below remains as deletion evidence.
+  await client.query(
+    `DELETE FROM appointment_events
+      WHERE service_transaction_id = $1 AND salon_id = $2`,
+    [id, salonId],
+  );
+  await client.query(
+    `DELETE FROM service_performers
+      WHERE service_transaction_id = $1 AND salon_id = $2`,
+    [id, salonId],
+  );
+  const { rowCount } = await client.query(
+    `DELETE FROM service_transactions
+      WHERE id = $1 AND salon_id = $2`,
+    [id, salonId],
+  );
+  if (!rowCount) return false;
+
+  await appendAuditEvent({
+    client,
+    salonId,
+    actorUserId,
+    actorRole,
+    action: "SERVICE_TRANSACTION_DELETED",
+    module: "SERVICES",
+    recordType: "SERVICE_TRANSACTION",
+    recordId: id,
+    previousValues: transaction,
+    reason: "Owner deleted an unfinished service transaction.",
+    requestId,
+    outcome: "SUCCESS",
+  });
+
+  return true;
+});
 
 // =========================================================
 // EXPORT DEFAULT
@@ -1959,6 +2152,8 @@ export default {
   updateServiceTransactionModel,
 
   updateServiceTransactionModelt,
+
+  voidCompletedCashService,
 
   DeleteServiceTransaction,
 

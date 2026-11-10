@@ -7,10 +7,9 @@ import "../../styles/IncomeDailyReport.css";
 
 import Modal from "../../components/Modal.jsx";
 import ServiceForm from "../../components/ServiceForm.jsx";
-import ConfirmModal from "../../components/ConfirmModal.jsx";
 import ReportLoadingState from "../../components/common/ReportLoadingState.jsx";
 
-import { Eye, Pencil, Trash2, ChevronLeft, ChevronRight } from "lucide-react";
+import { Eye, Pencil, CircleOff, ChevronLeft, ChevronRight } from "lucide-react";
 
 // =========================================================
 // HELPERS
@@ -66,7 +65,7 @@ const OwnerIncomeReport = () => {
 
     updateServiceTransactionById,
 
-    deleteServiceTransaction,
+    voidServiceTransaction,
 
     fetchServiceMaterials,
 
@@ -163,9 +162,13 @@ const OwnerIncomeReport = () => {
 
   const [viewingService, setViewingService] = useState(null);
 
-  const [confirmModalOpen, setConfirmModalOpen] = useState(false);
+  const [serviceToVoid, setServiceToVoid] = useState(null);
 
-  const [serviceToDelete, setServiceToDelete] = useState(null);
+  const [voidReason, setVoidReason] = useState("");
+
+  const [voidError, setVoidError] = useState("");
+
+  const [isVoiding, setIsVoiding] = useState(false);
 
   const [servicePage, setServicePage] = useState(1);
 
@@ -411,30 +414,40 @@ const OwnerIncomeReport = () => {
   };
 
   // =======================================================
-  // DELETE SERVICE
+  // VOID SERVICE
   // =======================================================
 
-  const handleDelete = (id) => {
-    setServiceToDelete(id);
-
-    setConfirmModalOpen(true);
+  const handleVoid = (service) => {
+    setServiceToVoid(service);
+    setVoidReason("");
+    setVoidError("");
   };
 
-  const confirmDelete = async () => {
-    if (!serviceToDelete) {
+  const confirmVoid = async () => {
+    const transactionId = serviceToVoid?.transaction_id ?? serviceToVoid?.id;
+    const reason = voidReason.trim();
+    if (!transactionId) {
+      return;
+    }
+    if (!reason) {
+      setVoidError("Explain why this completed service is being voided.");
       return;
     }
 
     try {
-      await deleteServiceTransaction(serviceToDelete);
-
+      setIsVoiding(true);
+      setVoidError("");
+      await voidServiceTransaction(transactionId, reason);
       await refreshActiveReport();
+      setServiceToVoid(null);
+      setVoidReason("");
     } catch (error) {
-      console.error("Failed to delete service:", error?.response?.data || error.message);
+      setVoidError(
+        error?.response?.data?.message ||
+          "The service could not be voided. No financial records were changed.",
+      );
     } finally {
-      setConfirmModalOpen(false);
-
-      setServiceToDelete(null);
+      setIsVoiding(false);
     }
   };
 
@@ -1686,12 +1699,12 @@ const OwnerIncomeReport = () => {
 
                             <button
                               type="button"
-                              onClick={() => handleDelete(transactionId)}
+                              onClick={() => handleVoid(service)}
                               className="rounded-lg p-2 text-red-700 transition hover:bg-red-100"
-                              title="Delete service"
-                              aria-label="Delete service"
+                              title="Void completed service"
+                              aria-label="Void completed service"
                             >
-                              <Trash2 size={17} />
+                              <CircleOff size={17} />
                             </button>
                           </div>
                         </td>
@@ -1950,23 +1963,83 @@ const OwnerIncomeReport = () => {
         )}
       </Modal>
 
-      {/* ===================================================
-          DELETE CONFIRMATION
-      =================================================== */}
+      <Modal
+        isOpen={Boolean(serviceToVoid)}
+        onClose={() => {
+          if (isVoiding) return;
+          setServiceToVoid(null);
+          setVoidReason("");
+          setVoidError("");
+        }}
+        sizeClass="max-w-lg"
+      >
+        <div className="space-y-4 p-2">
+          <div>
+            <p className="text-sm font-semibold tracking-wide text-red-700 uppercase">
+              Owner action
+            </p>
+            <h2 className="mt-1 text-xl font-bold text-slate-900">Void completed service</h2>
+            <p className="mt-2 text-sm leading-6 text-slate-600">
+              This removes the service from income, cash, performance, and employee-earning totals.
+              The original transaction remains as audited voided history.
+            </p>
+          </div>
 
-      {confirmModalOpen && (
-        <ConfirmModal
-          isOpen={confirmModalOpen}
-          confirmMessage="Yes"
-          onConfirm={confirmDelete}
-          onClose={() => {
-            setConfirmModalOpen(false);
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
+            <p className="font-semibold text-slate-900">
+              {serviceToVoid?.service_name || "Service"}
+            </p>
+            <p className="mt-1">
+              UGX {formatMoney(serviceToVoid?.full_amount ?? serviceToVoid?.service_amount ?? 0)}
+            </p>
+          </div>
 
-            setServiceToDelete(null);
-          }}
-          message="Are you sure you want to delete this service?"
-        />
-      )}
+          <div>
+            <label htmlFor="void-service-reason" className="block text-sm font-semibold text-slate-800">
+              Reason for voiding this service
+            </label>
+            <textarea
+              id="void-service-reason"
+              value={voidReason}
+              onChange={(event) => setVoidReason(event.target.value)}
+              disabled={isVoiding}
+              rows={4}
+              maxLength={2000}
+              placeholder="For example: service was entered twice by mistake."
+              className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-red-500 focus:ring-2 focus:ring-red-100 disabled:cursor-not-allowed disabled:bg-slate-100"
+            />
+          </div>
+
+          {voidError && (
+            <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+              {voidError}
+            </p>
+          )}
+
+          <div className="flex flex-wrap justify-end gap-3">
+            <button
+              type="button"
+              className="app-secondary-button"
+              disabled={isVoiding}
+              onClick={() => {
+                setServiceToVoid(null);
+                setVoidReason("");
+                setVoidError("");
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="app-danger-button"
+              disabled={isVoiding}
+              onClick={confirmVoid}
+            >
+              {isVoiding ? "Voiding..." : "Void service"}
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

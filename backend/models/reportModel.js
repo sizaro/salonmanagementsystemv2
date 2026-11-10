@@ -296,6 +296,7 @@ const financeSummaryForPeriod = async ({ salonId, startDate, endDate, services, 
          COALESCE(SUM(amount) FILTER (WHERE earning_date <= $3::date), 0)::numeric AS earned_to_period_end
        FROM employee_earnings
        WHERE salon_id = $1
+         AND voided_at IS NULL
          AND earning_date <= $3::date
          -- The old system paid these earnings automatically. They are retained
          -- as history, but cannot become a new-workflow payable balance.
@@ -1039,6 +1040,7 @@ export async function getEmployeeReportData({
            COALESCE(SUM(ee.amount) FILTER (WHERE ee.earning_date <= $4::date), 0)::numeric AS earned_to_end
          FROM employee_earnings ee
          WHERE ee.salon_id = $1 AND ee.employee_id = $2
+           AND ee.voided_at IS NULL
            AND NOT EXISTS (
              SELECT 1 FROM cutover c WHERE ee.earning_date <= c.legacy_ends_on
            )
