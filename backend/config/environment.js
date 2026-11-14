@@ -30,6 +30,23 @@ export function loadEnvironment() {
 
 export const isProduction = () => loadEnvironment() === "production";
 
+/**
+ * Render PostgreSQL requires TLS even for an intentionally separate
+ * development database.  The explicit flag prevents remote development from
+ * being mistaken for production and keeps local PostgreSQL unencrypted by
+ * default.
+ */
+export function databaseSslConfig() {
+  loadEnvironment();
+  const tlsRequired = ["1", "true", "require"].includes(
+    String(process.env.DATABASE_SSL || "").trim().toLowerCase(),
+  );
+
+  return tlsRequired || isProduction()
+    ? { rejectUnauthorized: false }
+    : false;
+}
+
 export function allowedOrigins() {
   loadEnvironment();
   const configured = String(process.env.ALLOWED_ORIGINS || process.env.CLIENT_ORIGIN || "")

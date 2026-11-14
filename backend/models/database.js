@@ -1,11 +1,11 @@
 import { Pool } from "pg";
-import { isProduction, loadEnvironment } from "../config/environment.js";
+import { databaseSslConfig, loadEnvironment } from "../config/environment.js";
 
 loadEnvironment();
 
 let pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: isProduction() ? { rejectUnauthorized: false } : false,
+  ssl: databaseSslConfig(),
 });
 
 pool.connect().catch((err) => console.error("❌ DB connection error:", err));

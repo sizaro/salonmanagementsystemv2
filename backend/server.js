@@ -14,6 +14,7 @@ import "./config/passport.js";
 import db from "./models/database.js";
 import {
   allowedOrigins,
+  databaseSslConfig,
   isProduction,
   loadEnvironment,
 } from "./config/environment.js";
@@ -42,7 +43,7 @@ import authRoutes from "./routes/authRoutes.js";
 import sectionsRoutes from "./routes/sectionsRoutes.js";
 import salonRoutes from "./routes/salonRoutes.js";
 import salonProfileRoutes from "./routes/salonProfileRoutes.js";
-import mobileAuthRoutes from "./routes/mobileAuth.js";
+import mobileRouter from "./mobile/routes/index.js";
 import employeeFinanceRoutes from "./routes/employeeFinanceRoutes.js";
 import employeeFinanceOperationsRoutes from "./routes/employeeFinanceOperationsRoutes.js";
 import employeeProfileRoutes from "./routes/employeeProfileRoutes.js";
@@ -109,27 +110,15 @@ const PgSessionStore = pgSession(session);
 const isProd = isProduction();
 
 /*
- * TEMPORARY REMOTE DATABASE CHECK
- *
- * Normally, development sessions use the local PostgreSQL database
- * running through Docker on localhost:5433.
- *
- * For the current recovery/data inspection, .env.development points
- * DATABASE_URL to the remote salon_db_oct database.
- *
- * The session store must temporarily use that same remote database,
- * otherwise login attempts try localhost:5433 and fail with ECONNREFUSED.
- *
- * IMPORTANT:
- * After the remote database inspection/recovery work is complete,
- * restore the normal development session configuration that points
- * to the local Docker PostgreSQL database.
+ * Browser sessions and the query pool share the same explicit TLS policy.
+ * Local PostgreSQL remains the default for development; a remote development
+ * database opts in with DATABASE_SSL=true.
  */
 
 const sessionStore = new PgSessionStore({
   conObject: {
     connectionString: process.env.DATABASE_URL,
-    ssl: isProd ? { rejectUnauthorized: false } : false,
+    ssl: databaseSslConfig(),
   },
   createTableIfMissing: true,
 });
@@ -299,7 +288,7 @@ app.use(
 app.use("/api/auth", authRoutes);
 app.use("/api/sections", sectionsRoutes);
 app.use("/api/salon", salonRoutes);
-app.use("/api/mobile", mobileAuthRoutes);
+app.use("/api/mobile", mobileRouter);
 
 // ----------- SOCKET.IO SETUP -----------
 const PORT = Number(process.env.PORT || 5500);
