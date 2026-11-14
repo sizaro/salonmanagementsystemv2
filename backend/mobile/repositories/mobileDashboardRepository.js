@@ -1,4 +1,4 @@
-import db from "../../models/database.js";
+import db from "../database.js";
 
 // This value expression is the same completed-service basis used by the
 // existing statistics model, including the historical online-booking rule.

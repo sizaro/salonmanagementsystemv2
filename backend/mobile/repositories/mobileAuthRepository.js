@@ -1,4 +1,4 @@
-import db from "../../models/database.js";
+import db from "../database.js";
 
 const activeUserPredicate = "LOWER(COALESCE(NULLIF(BTRIM(u.status), ''), 'active')) = 'active'";
 

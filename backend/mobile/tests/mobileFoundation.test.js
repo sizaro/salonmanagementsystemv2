@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 
 import { getMobileSessionConfig, keyedDigest } from "../config/mobileSessionConfig.js";
+import { getMobileDatabaseConfig } from "../database.js";
 import { createMobileRouter } from "../routes/index.js";
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
@@ -80,6 +81,19 @@ test("mobile token digest configuration is purpose-separated and fails closed", 
   );
 });
 
+test("mobile database access never falls back to the web database URL", () => {
+  assert.throws(() => getMobileDatabaseConfig({
+    DATABASE_URL: "postgresql://web-database.example.invalid/web",
+    MOBILE_DATABASE_SSL: "true",
+  }));
+
+  const config = getMobileDatabaseConfig({
+    MOBILE_DATABASE_URL: "postgresql://mobile-database.example.invalid/mobile",
+    MOBILE_DATABASE_SSL: "true",
+  });
+  assert.equal(config.connectionString, "postgresql://mobile-database.example.invalid/mobile");
+});
+
 test("the server mounts the isolated mobile router and not the retired legacy router", async () => {
   const serverSource = await readFile(path.join(backendDirectory, "server.js"), "utf8");
 
@@ -87,6 +101,10 @@ test("the server mounts the isolated mobile router and not the retired legacy ro
   assert.match(serverSource, /app\.use\("\/api\/mobile", mobileRouter\)/);
   assert.doesNotMatch(serverSource, /mobileAuthRoutes/);
   assert.doesNotMatch(serverSource, /\.\/routes\/mobileAuth\.js/);
+
+  const mobileRepository = await readFile(path.join(backendDirectory, "mobile", "repositories", "mobileAuthRepository.js"), "utf8");
+  assert.match(mobileRepository, /from "\.\.\/database\.js"/);
+  assert.doesNotMatch(mobileRepository, /models\/database/);
 });
 
 test("the migration creates no hard-coded role, permission, or user assignment", async () => {

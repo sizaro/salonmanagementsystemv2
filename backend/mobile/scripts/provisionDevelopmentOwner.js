@@ -1,4 +1,4 @@
-import db from "../../models/database.js";
+import db from "../database.js";
 import { loadEnvironment } from "../../config/environment.js";
 
 const email = String(process.argv[2] || "").trim().toLowerCase();

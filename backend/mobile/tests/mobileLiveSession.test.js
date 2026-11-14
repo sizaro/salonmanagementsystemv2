@@ -8,7 +8,7 @@ import express from "express";
 import { getMobileSessionConfig, keyedDigest } from "../config/mobileSessionConfig.js";
 import { createMobileSession, resolveMobileAccess } from "../repositories/mobileAuthRepository.js";
 import { createMobileRouter } from "../routes/index.js";
-import db from "../../models/database.js";
+import db from "../database.js";
 import { loadEnvironment } from "../../config/environment.js";
 
 loadEnvironment();

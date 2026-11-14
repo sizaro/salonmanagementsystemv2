@@ -2,7 +2,7 @@ import fs from "fs/promises";
 import path from "path";
 import { fileURLToPath } from "url";
 
-import db from "../../models/database.js";
+import db from "../database.js";
 import { loadEnvironment } from "../../config/environment.js";
 
 const directory = path.dirname(fileURLToPath(import.meta.url));

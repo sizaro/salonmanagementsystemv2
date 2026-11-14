@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import dotenv from "dotenv";
 import { Pool } from "pg";
 
-import { databaseSslConfig, loadEnvironment } from "../../config/environment.js";
+import { getMobileDatabaseConfig } from "../database.js";
+import { loadEnvironment } from "../../config/environment.js";
 
 loadEnvironment();
 const canRunDevelopmentDatabaseTest =
@@ -14,10 +14,7 @@ test(
   "the opted-in development database has the mobile RBAC constraints",
   { skip: canRunDevelopmentDatabaseTest ? false : "Set MOBILE_RBAC_TEST_DATABASE=true in development to run this database test." },
   async () => {
-    const pool = new Pool({
-      connectionString: process.env.DATABASE_URL,
-      ssl: databaseSslConfig(),
-    });
+    const pool = new Pool(getMobileDatabaseConfig());
 
     try {
       const { rows } = await pool.query(

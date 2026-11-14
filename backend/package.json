@@ -25,6 +25,7 @@
     "db:financial-audit-foundation": "node scripts/applyFinancialAuditFoundation.js",
     "db:mobile-login-foundation": "node mobile/scripts/applyMobileLoginMigration.js",
     "mobile:ensure-dev-session-secret": "node mobile/scripts/ensureDevelopmentMobileSessionSecret.js",
+    "mobile:ensure-dev-database": "node mobile/scripts/ensureDevelopmentMobileDatabaseConfig.js",
     "test:mobile": "node --test --test-force-exit mobile/tests/mobileFoundation.test.js mobile/tests/rbacSchema.test.js mobile/tests/mobileLiveSession.test.js"
   },
   "author": "",
