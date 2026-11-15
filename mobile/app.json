@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "Salehish Salon",
+    "slug": "salehish-owner",
+    "version": "0.1.0",
+    "orientation": "default",
+    "scheme": "salehish-owner",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "edgeToEdgeEnabled": true,
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "output": "static"
+    },
+    "plugins": ["expo-router", "expo-status-bar", "expo-secure-store"],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

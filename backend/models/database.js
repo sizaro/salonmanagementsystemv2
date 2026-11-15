@@ -1,5 +1,5 @@
 import { Pool } from "pg";
-import { isProduction, loadEnvironment } from "../config/environment.js";
+import { databaseSslConfig, loadEnvironment } from "../config/environment.js";
 
 loadEnvironment();
 
@@ -13,7 +13,7 @@ const numberFromEnvironment = (name, fallback) => {
 // database's connection allowance during traffic spikes.
 export const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: isProduction() ? { rejectUnauthorized: false } : false,
+  ssl: databaseSslConfig(),
   max: numberFromEnvironment("DB_POOL_MAX", 8),
   idleTimeoutMillis: numberFromEnvironment("DB_IDLE_TIMEOUT_MS", 30000),
   connectionTimeoutMillis: numberFromEnvironment("DB_CONNECTION_TIMEOUT_MS", 10000),
