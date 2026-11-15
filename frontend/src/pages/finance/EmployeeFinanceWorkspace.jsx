@@ -16,7 +16,7 @@ const money = (value) => `UGX ${Number(value || 0).toLocaleString()}`;
 const displayStatus = (value) => String(value || "").replaceAll("_", " ");
 const statusClass = (value) => {
   const normalized = String(value || "").toUpperCase();
-  if (["ACKNOWLEDGED", "DISBURSED", "APPROVED"].includes(normalized))
+  if (["ACKNOWLEDGED", "DISBURSED", "APPROVED", "LEGACY_SETTLED"].includes(normalized))
     return "bg-emerald-100 text-emerald-800";
   if (["REJECTED", "CANCELLED", "VOIDED"].includes(normalized)) return "bg-rose-100 text-rose-800";
   return "bg-amber-100 text-amber-800";
@@ -29,6 +29,9 @@ export default function EmployeeFinanceWorkspace() {
   const canReviewRequests = ["owner", "manager"].includes(String(user?.role || "").toLowerCase());
   const canSettleAdvances = ["owner", "manager"].includes(String(user?.role || "").toLowerCase());
   const isOwner = String(user?.role || "").toLowerCase() === "owner";
+  const canPersonallyAcknowledge = ["employee", "manager", "cashier"].includes(
+    String(user?.role || "").toLowerCase(),
+  );
   const employeeProfilePath = (employeeId) => {
     const currentRole = String(user?.role || "").toLowerCase();
     if (currentRole === "employee") return "/employee/profile";
@@ -162,7 +165,7 @@ export default function EmployeeFinanceWorkspace() {
   useEffect(() => {
     const action = searchParams.get("action");
     const tab = searchParams.get("tab");
-    if (["advances", "payments", "fees", "receipts"].includes(tab)) {
+    if (["advances", "historic-advances", "payments", "fees", "receipts"].includes(tab)) {
       setActiveTab(tab);
     }
     if (["advance", "payment", "past-advance", "past-payment"].includes(action)) {
@@ -649,6 +652,31 @@ export default function EmployeeFinanceWorkspace() {
     );
     setSignatureTarget(null);
   };
+
+  const currentAdvanceRequests = useMemo(
+    () => requests.filter((request) => !request.is_legacy_historical && !request.is_finance_closeout),
+    [requests],
+  );
+  const legacyAdvanceRequests = useMemo(
+    () => requests.filter((request) => request.is_legacy_historical || request.is_finance_closeout),
+    [requests],
+  );
+  const currentPayments = useMemo(
+    () => payments.filter((payment) => !payment.is_finance_closeout),
+    [payments],
+  );
+  const historicPayments = useMemo(
+    () => payments.filter((payment) => payment.is_finance_closeout),
+    [payments],
+  );
+  const currentFeeObligations = useMemo(
+    () => feeObligations.filter((fee) => !fee.is_finance_closeout),
+    [feeObligations],
+  );
+  const historicFeeObligations = useMemo(
+    () => feeObligations.filter((fee) => fee.is_finance_closeout),
+    [feeObligations],
+  );
 
   return (
     <div className="finance-workspace mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
@@ -1298,9 +1326,10 @@ export default function EmployeeFinanceWorkspace() {
           className="flex flex-wrap gap-2 border-b border-slate-200 pb-3"
         >
           {[
-            ["advances", "Advance requests", requests.length],
-            ["payments", "Employee payments", payments.length],
-            ["fees", "Employee fees", feeObligations.length],
+            ["advances", "Advance requests", currentAdvanceRequests.length],
+            ["historic-advances", "Finance closeout history", legacyAdvanceRequests.length + historicPayments.length + historicFeeObligations.length],
+            ["payments", "Employee payments", currentPayments.length],
+            ["fees", "Employee fees", currentFeeObligations.length],
             ["receipts", "Issued receipts", receipts.length],
           ].map(([tab, label, count]) => (
             <button
@@ -1324,8 +1353,8 @@ export default function EmployeeFinanceWorkspace() {
         {activeTab === "advances" && (
           <WorkflowTable
             title="Advance requests"
-            empty="No advance requests yet."
-            rows={requests}
+            empty="No current advance requests yet."
+            rows={currentAdvanceRequests}
             employees={employees}
             loading={loading}
             columns={["Employee", "Amount", "Reason", "Status", "Requested", "Actions"]}
@@ -1371,8 +1400,8 @@ export default function EmployeeFinanceWorkspace() {
                       !(String(request.employee_role || "").toLowerCase() === "manager" && !isOwner)
                     }
                     canSettleAdvances={canSettleAdvances}
-                    canEmployeeAcknowledge={Number(request.employee_id) === Number(user?.id)}
-                    canEmployeeConsent={Number(request.employee_id) === Number(user?.id)}
+                    canEmployeeAcknowledge={canPersonallyAcknowledge && Number(request.employee_id) === Number(user?.id)}
+                    canEmployeeConsent={canPersonallyAcknowledge && Number(request.employee_id) === Number(user?.id)}
                     busy={busy}
                     decide={decide}
                     disburse={disburse}
@@ -1389,11 +1418,86 @@ export default function EmployeeFinanceWorkspace() {
           />
         )}
 
+        {activeTab === "historic-advances" && (
+          <>
+          <WorkflowTable
+            title="Historic advance closeout"
+            empty="No historic advances were closed."
+            rows={legacyAdvanceRequests}
+            employees={employees}
+            loading={loading}
+            columns={["Employee", "Amount", "Original record", "Closure status", "Recorded", "Access"]}
+            render={(request) => (
+              <tr key={request.id} className="border-t border-slate-100">
+                <td className="px-4 py-3 font-medium text-slate-800">
+                  {employeeProfilePath(request.employee_id) ? (
+                    <Link className="hover:text-blue-700 hover:underline" to={employeeProfilePath(request.employee_id)}>
+                      {request.employee_name || "You"}
+                    </Link>
+                  ) : (
+                    request.employee_name || "You"
+                  )}
+                </td>
+                <td className="px-4 py-3">{money(request.requested_amount)}</td>
+                <td className="px-4 py-3 text-slate-600">Closed in the historical finance cutover.</td>
+                <td className="px-4 py-3">
+                  <Status value={String(request.workflow_status || "").toUpperCase() === "CANCELLED" ? "CANCELLED" : request.is_legacy_cutover_closed || request.is_finance_closeout ? "LEGACY_SETTLED" : "PENDING_CUTOVER_CLOSURE"} />
+                </td>
+                <td className="px-4 py-3 text-xs text-slate-600">{formatRecordDate(request.created_at)}</td>
+                <td className="px-4 py-3 text-xs text-slate-500">
+                  {String(request.workflow_status || "").toUpperCase() === "CANCELLED"
+                    ? "Cancelled as unissued; no salary deduction was created."
+                    : request.is_legacy_cutover_closed || request.is_finance_closeout
+                    ? "Read-only historical record; no action can create a new deduction."
+                    : "Read-only historical record awaiting the one-time cutover closure."}
+                </td>
+              </tr>
+            )}
+          />
+          <WorkflowTable
+            title="Historic salary resolution"
+            empty="No historic salary balances were closed."
+            rows={historicPayments}
+            employees={employees}
+            loading={loading}
+            columns={["Employee", "Amount", "Resolution", "Status", "Recorded", "Access"]}
+            render={(payment) => (
+              <tr key={payment.id} className="border-t border-slate-100">
+                <td className="px-4 py-3 font-medium text-slate-800">{payment.employee_name || "You"}</td>
+                <td className="px-4 py-3">{money(payment.requested_amount)}</td>
+                <td className="px-4 py-3 text-slate-600">Historic remaining earnings resolved at closeout.</td>
+                <td className="px-4 py-3"><Status value="LEGACY_SETTLED" /></td>
+                <td className="px-4 py-3 text-xs text-slate-600">{formatRecordDate(payment.disbursed_at || payment.created_at)}</td>
+                <td className="px-4 py-3 text-xs text-slate-500">Read-only historical record.</td>
+              </tr>
+            )}
+          />
+          <WorkflowTable
+            title="Historic fee closure"
+            empty="No historic fees were closed."
+            rows={historicFeeObligations}
+            employees={employees}
+            loading={loading}
+            columns={["Employee", "Fee", "Amount", "Status", "Recorded", "Access"]}
+            render={(fee) => (
+              <tr key={fee.id} className="border-t border-slate-100">
+                <td className="px-4 py-3 font-medium text-slate-800">{fee.employee_name || "You"}</td>
+                <td className="px-4 py-3">{displayStatus(fee.fee_type)}</td>
+                <td className="px-4 py-3">{money(fee.amount)}</td>
+                <td className="px-4 py-3"><Status value="LEGACY_SETTLED" /></td>
+                <td className="px-4 py-3 text-xs text-slate-600">{formatRecordDate(fee.created_at)}</td>
+                <td className="px-4 py-3 text-xs text-slate-500">Read-only historical record.</td>
+              </tr>
+            )}
+          />
+          </>
+        )}
+
         {activeTab === "payments" && (
           <WorkflowTable
             title="Employee payments"
             empty="No payments prepared yet."
-            rows={payments}
+            rows={currentPayments}
             employees={employees}
             loading={loading}
             columns={["Employee", "Amount", "Method", "Status", "Prepared", "Actions"]}
@@ -1427,7 +1531,7 @@ export default function EmployeeFinanceWorkspace() {
                     canReview={
                       canReviewRequests && Number(payment.employee_id) !== Number(user?.id)
                     }
-                    canEmployeeAcknowledge={Number(payment.employee_id) === Number(user?.id)}
+                    canEmployeeAcknowledge={canPersonallyAcknowledge && Number(payment.employee_id) === Number(user?.id)}
                     busy={busy}
                     decide={decide}
                     disburse={disburse}
@@ -1446,12 +1550,12 @@ export default function EmployeeFinanceWorkspace() {
           <WorkflowTable
             title="Employee fee obligations"
             empty="No employee fee obligations yet. New late and tag fees appear here automatically."
-            rows={feeObligations}
+            rows={currentFeeObligations}
             employees={employees}
             loading={loading}
             columns={["Employee", "Fee", "Outstanding", "Status", "Recorded", "Actions"]}
             render={(fee) => {
-              const isEmployee = Number(fee.employee_id) === Number(user?.id);
+              const isEmployee = canPersonallyAcknowledge && Number(fee.employee_id) === Number(user?.id);
               const pending = fee.pending_payroll_deductions || [];
               return (
                 <tr key={fee.id} className="border-t border-slate-100">
@@ -1722,6 +1826,13 @@ function Actions({
 }) {
   const status = String(row.workflow_status || "").toUpperCase();
   const pendingPayrollDeductions = row.pending_payroll_deductions || [];
+  if (kind === "advance-requests" && (row.is_legacy_historical || row.is_finance_closeout)) {
+    return (
+      <span className="text-xs text-slate-500">
+        Historical cutover record — read only.
+      </span>
+    );
+  }
   return (
     <div className="flex flex-wrap gap-2">
       {canReview && status === "REQUESTED" && !row.manual_receipt_attached && (
@@ -1772,7 +1883,7 @@ function Actions({
               onClick={() => disburse(kind, row, "CASH")}
               className="rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-white"
             >
-              Cash
+              Disburse
             </button>
             {externalPaymentUiEnabled && (
               <>
